@@ -24,6 +24,10 @@ CREATE TABLE IF NOT EXISTS reports(id INTEGER PRIMARY KEY, evidence_id INTEGER U
 CREATE TABLE IF NOT EXISTS knowledge(id INTEGER PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, created TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, event TEXT NOT NULL, detail TEXT NOT NULL, created TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS agent_runs(id INTEGER PRIMARY KEY, provider TEXT NOT NULL, day TEXT NOT NULL, evidence_id INTEGER REFERENCES evidence(id), status TEXT NOT NULL, created TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS imports(digest TEXT PRIMARY KEY, name TEXT NOT NULL, status TEXT NOT NULL, detail TEXT NOT NULL, created TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS watches(program_id INTEGER PRIMARY KEY REFERENCES programs(id), handle TEXT NOT NULL, digest TEXT NOT NULL, status TEXT NOT NULL, updated TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS advisories(cve TEXT PRIMARY KEY,title TEXT NOT NULL,added TEXT NOT NULL,action TEXT NOT NULL,updated TEXT NOT NULL);
 """
 def now(): return dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
 def today(): return dt.datetime.now(dt.timezone.utc).date().isoformat()
@@ -48,6 +52,11 @@ def init():
     with db() as c:
         c.execute("PRAGMA journal_mode=WAL")
         c.executescript(SCHEMA)
+        columns={r["name"] for r in c.execute("PRAGMA table_info(evidence)")}
+        if "claude_authorized" not in columns:
+            c.execute("ALTER TABLE evidence ADD COLUMN claude_authorized INTEGER NOT NULL DEFAULT 0")
+        if "source" not in columns:
+            c.execute("ALTER TABLE evidence ADD COLUMN source TEXT NOT NULL DEFAULT 'manual entry'")
         if not c.execute("SELECT 1 FROM programs WHERE id=1").fetchone():
             c.execute("INSERT INTO programs VALUES(1,?,?,?,?,1,?)",("Local training lab","lab.local","Synthetic data only; no external testing.","9999-12-31",now()))
         if not c.execute("SELECT 1 FROM settings WHERE key='seeded'").fetchone():
@@ -82,23 +91,25 @@ def add_program(name, scope, policy, expires):
         row=c.execute("INSERT INTO programs(name,scope,policy,expires,created) VALUES(?,?,?,?,?)",(name,scope_list(scope),policy,expiry,now()))
         audit(c,"program added",str(row.lastrowid))
 def toggle_program(pid, enabled):
+    from .automation import watch_allows
     if pid==1: raise ValueError("Lab record cannot be changed.")
     with db() as c:
         p=c.execute("SELECT * FROM programs WHERE id=?",(pid,)).fetchone()
-        if not p or (enabled and p["expires"]<today()): raise ValueError("Missing or expired program.")
+        if not p or (enabled and (p["expires"]<today() or not watch_allows(c,pid))): raise ValueError("Missing or expired program.")
         c.execute("UPDATE programs SET enabled=? WHERE id=?",(int(enabled),pid))
         audit(c,"program status",f"{pid}: {enabled}")
-def add_evidence(pid, asset, title, body, authorized, cloud=False, summary=""):
+def add_evidence(pid, asset, title, body, authorized, cloud=False, summary="", claude_authorized=False, source="manual entry"):
+    from .automation import watch_allows
     asset=host(asset); title=title.strip(); body=body.strip(); summary=summary.strip()
     if not authorized: raise ValueError("Confirm authorization and the applicable policy first.")
     if not title or len(title)>160 or not body or len(body)>MAX_EVIDENCE: raise ValueError("Title and 1–50,000 characters of text evidence required.")
-    if cloud and (not summary or len(summary)>3000): raise ValueError("Cloud processing requires a manually sanitized summary (1–3,000 characters).")
+    if (cloud or claude_authorized) and (not summary or len(summary)>3000): raise ValueError("Cloud processing requires a manually sanitized summary (1–3,000 characters).")
     with db() as c:
         p=c.execute("SELECT * FROM programs WHERE id=?",(pid,)).fetchone()
-        if not active(p) or not matches(asset,p["scope"]): raise ValueError("Asset outside current recorded scope or program inactive.")
+        if not active(p) or not matches(asset,p["scope"]) or not watch_allows(c,pid): raise ValueError("Asset outside current recorded scope or program inactive.")
         digest=hashlib.sha256(body.encode()).hexdigest()
         try:
-            eid=c.execute("INSERT INTO evidence(program_id,asset,title,body,digest,summary,cloud,created) VALUES(?,?,?,?,?,?,?,?)",(pid,asset,title,body,digest,summary,int(cloud),now())).lastrowid
+            eid=c.execute("INSERT INTO evidence(program_id,asset,title,body,digest,summary,cloud,created,claude_authorized,source) VALUES(?,?,?,?,?,?,?,?,?,?)",(pid,asset,title,body,digest,summary,int(cloud),now(),int(claude_authorized),source[:200])).lastrowid
         except sqlite3.IntegrityError as e: raise ValueError("Duplicate evidence for this asset.") from e
         c.execute("INSERT INTO jobs(evidence_id,updated) VALUES(?,?)",(eid,now()))
         audit(c,"evidence queued",str(eid))
@@ -131,7 +142,7 @@ def local_report(e, knowledge):
     notes="\n".join("- "+n for n in inspect(e["body"]))
     refs="\n".join(f"- {title}: {body[:600]}" for _,title,body in knowledge) or "- No matching local guidance."
     return (f"# {e['title']}\n\n## Status\nUnverified observation — not a confirmed vulnerability.\n\n"
-            f"## Asset and provenance\nAsset: {e['asset']}\nEvidence ID: {e['id']}\nSHA-256: {e['digest']}\n\n"
+            f"## Asset and provenance\nAsset: {e['asset']}\nEvidence ID: {e['id']}\nSHA-256: {e['digest']}\nSource: {e['source']}\n\n"
             f"## Observations\n{notes}\n\n## Impact\nUnknown; do not infer severity from absence of a header alone.\n\n"
             "## Evidence and reproduction\nOriginal text retained locally. A reviewer must add the documented, authorized observations and context before use.\n\n"
             f"## Defensive guidance\n{refs}\n\n## Review checklist\nConfirm scope/policy, evidence completeness, impact, privacy, duplicates and program reporting requirements.\n")
@@ -157,16 +168,18 @@ def notify():
     if not result.get("ok"): raise RuntimeError("Telegram rejected notification.")
 def recover():
     with db() as c:
+        c.execute("UPDATE agent_runs SET status='interrupted' WHERE status='running'")
         # In-flight cloud request may already have incurred charges; do not auto-retry.
         c.execute("UPDATE jobs SET status='failed',error='Interrupted; retry manually if appropriate.',updated=? WHERE status='running'",(now(),))
 def process_one():
+    from . import automation as a
     with db() as c:
         c.execute("BEGIN IMMEDIATE")
         job=c.execute("SELECT * FROM jobs WHERE status='queued' ORDER BY id LIMIT 1").fetchone()
         if not job: return False
         e=c.execute("SELECT * FROM evidence WHERE id=?",(job["evidence_id"],)).fetchone()
         p=c.execute("SELECT * FROM programs WHERE id=?",(e["program_id"],)).fetchone()
-        if not active(p) or not matches(e["asset"],p["scope"]):
+        if not active(p) or not matches(e["asset"],p["scope"]) or not a.watch_allows(c,e["program_id"]):
             c.execute("UPDATE jobs SET status='blocked', error='Scope inactive or expired',updated=? WHERE id=?",(now(),job["id"]))
             audit(c,"job blocked",str(job["id"])); return True
         c.execute("UPDATE jobs SET status='running',updated=? WHERE id=?",(now(),job["id"]))
@@ -174,10 +187,23 @@ def process_one():
     try:
         result=local_report(e,knowledge)
         if e["cloud"]:
-            result+="\n## AI editorial suggestion (unverified)\n"+deepseek(e["summary"])+"\n"
+            with db() as c:
+                p=c.execute("SELECT * FROM programs WHERE id=?",(e["program_id"],)).fetchone()
+                if not active(p) or not a.watch_allows(c,e["program_id"]): raise ValueError("Scope changed.")
+            result+="\n## DeepSeek editorial suggestion (unverified)\n"+a.run_agent("deepseek",e["id"],deepseek,e["summary"])+"\n"
+        if e["claude_authorized"] and a.flag("CLAUDE_AUTO"):
+            # Recheck the authorization just before invoking the second provider.
+            with db() as c:
+                p=c.execute("SELECT * FROM programs WHERE id=?",(e["program_id"],)).fetchone()
+                if not active(p) or not a.watch_allows(c,e["program_id"]): raise ValueError("Scope changed.")
+            try:
+                result+="\n## Claude editorial suggestion (unverified)\n"+a.run_agent("claude",e["id"],a.claude_review,e["summary"])+"\n"
+            except Exception:
+                result+="\n## Claude editorial suggestion\nUnavailable; check agent activity. Local draft retained.\n"
+                with db() as c: audit(c,"Claude unavailable",f"Evidence {e['id']}")
         with db() as c:
             p=c.execute("SELECT * FROM programs WHERE id=?",(e["program_id"],)).fetchone()
-            if not active(p) or not matches(e["asset"],p["scope"]):
+            if not active(p) or not matches(e["asset"],p["scope"]) or not a.watch_allows(c,e["program_id"]):
                 c.execute("UPDATE jobs SET status='blocked',error='Scope changed during processing',updated=? WHERE id=?",(now(),job["id"]))
                 return True
             c.execute("INSERT INTO reports(evidence_id,body,updated) VALUES(?,?,?)",(e["id"],result,now()))
@@ -199,29 +225,56 @@ def retry(jid):
         if not r.rowcount: raise ValueError("Only failed/blocked jobs may be retried.")
         audit(c,"job retry",str(jid))
 def review(rid, body, action, reviewer, note):
+    from .automation import watch_allows
     if action not in ("draft","approved","rejected") or not body.strip() or len(body)>100000: raise ValueError("Invalid review.")
     if action!="draft" and (not reviewer.strip() or not note.strip()): raise ValueError("Reviewer and review note required.")
     with db() as c:
         r=c.execute("SELECT r.*,e.program_id,e.asset FROM reports r JOIN evidence e ON e.id=r.evidence_id WHERE r.id=?",(rid,)).fetchone()
         if not r: raise ValueError("Report not found.")
         p=c.execute("SELECT * FROM programs WHERE id=?",(r["program_id"],)).fetchone()
-        if action=="approved" and (not active(p) or not matches(r["asset"],p["scope"])): raise ValueError("Current scope is inactive.")
+        if action=="approved" and (not active(p) or not matches(r["asset"],p["scope"]) or not watch_allows(c,r["program_id"])): raise ValueError("Current scope is inactive.")
         c.execute("UPDATE reports SET body=?,status=?,reviewer=?,review_note=?,updated=? WHERE id=?",(body,action,reviewer[:120],note[:3000],now(),rid))
         audit(c,"review",f"{rid}: {action}")
 def export_report(rid):
+    from .automation import watch_allows
     with db() as c:
         r=c.execute("SELECT r.*,e.program_id,e.asset FROM reports r JOIN evidence e ON e.id=r.evidence_id WHERE r.id=?",(rid,)).fetchone()
         if not r or r["status"]!="approved": raise ValueError("Only approved reports may be exported.")
         p=c.execute("SELECT * FROM programs WHERE id=?",(r["program_id"],)).fetchone()
-        if not active(p) or not matches(r["asset"],p["scope"]): raise ValueError("Scope is inactive.")
+        if not active(p) or not matches(r["asset"],p["scope"]) or not watch_allows(c,r["program_id"]): raise ValueError("Scope is inactive.")
         audit(c,"approved export",str(rid))
         return r["body"]+"\n"
 def worker(stop):
+    from . import automation as a
     recover()
     while not stop.is_set():
         try:
             with db() as c: c.execute("INSERT OR REPLACE INTO settings VALUES('heartbeat',?)",(now(),))
+            a.inbox_once()
             worked=process_one()
         except Exception:
             worked=False
         stop.wait(1 if worked else 5)
+
+def monitor(stop):
+    from . import automation as a
+    next_policy=next_research=0.0
+    while not stop.is_set():
+        t=time.monotonic()
+        if t>=next_policy:
+            try:
+                a.policy_once()
+                next_policy=t+a.number("H1_INTERVAL_SECONDS",3600,900,86400)
+            except Exception:
+                next_policy=t+900
+                with db() as c: audit(c,"policy monitor failed","Check configuration.")
+        if t>=next_research:
+            try:
+                a.research_once()
+                next_research=t+21600
+            except Exception:
+                next_research=t+21600
+                with db() as c:
+                    c.execute("INSERT OR REPLACE INTO settings VALUES('research_status',?)",("Unavailable; check connectivity.",))
+                    audit(c,"research update failed","Catalog unavailable.")
+        stop.wait(10)

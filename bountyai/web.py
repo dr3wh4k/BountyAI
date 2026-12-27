@@ -20,9 +20,9 @@ def table(head,rows):
 def pill(s): return f'<span class="pill {esc(s)}">{esc(s)}</span>'
 def panel(title,body): return f'<section><h2>{esc(title)}</h2>{body}</section>'
 def page(path, body, notice=""):
-    nav=[("/","Overview"),("/programs","Programs"),("/evidence","Evidence"),("/jobs","Queue"),("/reports","Reports"),("/knowledge","Knowledge"),("/lab","Lab"),("/audit","Audit")]
+    nav=[("/","Overview"),("/programs","Programs"),("/evidence","Evidence"),("/jobs","Queue"),("/agents","Agents"),("/research","Research"),("/reports","Reports"),("/knowledge","Knowledge"),("/lab","Lab"),("/audit","Audit")]
     links="".join(f'<a class="{"active" if path==p else ""}" href="{p}">{label}</a>' for p,label in nav)
-    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>BountyAI 2.0</title><link rel="stylesheet" href="/style.css"></head><body><aside><div class="brand"><span>BA</span><div>BountyAI<small>Evidence workspace / 2.0</small></div></div><nav>{links}</nav><div class="local">● LOCAL WORKSPACE<br><small>Human approval required</small></div></aside><main><header><div><h1>{dict(nav).get(path,"Report review")}</h1><p>Authorized evidence, defensible findings.</p></div><span class="pill done">No target automation</span></header>{f'<div class="notice">{esc(notice)}</div>' if notice else ''}{body}<footer>BountyAI 2.0 · Single operator · Local-first</footer></main></body></html>'''
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>BountyAI 3.0</title><link rel="stylesheet" href="/style.css"></head><body><aside><div class="brand"><span>BA</span><div>BountyAI<small>Evidence workspace / 3.0</small></div></div><nav>{links}</nav><div class="local">● LOCAL WORKSPACE<br><small>Human approval required</small></div></aside><main><header><div><h1>{dict(nav).get(path,"Report review")}</h1><p>Authorized evidence, defensible findings.</p></div><span class="pill done">No target automation</span></header>{f'<div class="notice">{esc(notice)}</div>' if notice else ''}{body}<footer>BountyAI 3.0 · Single operator · Local-first</footer></main></body></html>'''
 def overview(d):
     counts=[("Programs","programs"),("Evidence","evidence"),("Queue","jobs WHERE status='queued'"),("Drafts","reports WHERE status='draft'")]
     metrics="".join(f'<div class="metric"><span>{label}</span><strong>{d.execute("SELECT COUNT(*) FROM "+q).fetchone()[0]}</strong></div>' for label,q in counts)
@@ -30,17 +30,17 @@ def overview(d):
     ai="Configured" if os.getenv("DEEPSEEK_API_KEY") else "Offline"
     tg="Configured" if os.getenv("TELEGRAM_BOT_TOKEN") and os.getenv("TELEGRAM_CHAT_ID") else "Off"
     rows=[(esc(r["created"]),esc(r["event"]),esc(r["detail"])) for r in d.execute("SELECT * FROM audit ORDER BY id DESC LIMIT 8")]
-    return '<div class="metrics">'+metrics+'</div>'+panel("Workflow",'<div class="steps"><div>Import evidence</div><div>Queue analysis</div><div>Review draft</div><div>Export manually</div></div><p>Only material explicitly imported by you is processed. No target traffic is generated.</p><a class="btn" href="/evidence">Import evidence</a>')+panel("Service status",f'<p>Worker heartbeat: <b>{esc(heart[0] if heart else "Starting")}</b></p><p>DeepSeek: {ai} · Telegram: {tg}</p>')+panel("Recent activity",table(["UTC time","Event","Detail"],rows))
+    return '<div class="metrics">'+metrics+'</div>'+panel("Workflow",'<div class="steps"><div>Import evidence</div><div>Queue analysis</div><div>Review draft</div><div>Export manually</div></div><p>Only evidence from explicit authorized imports is processed. No target traffic is generated.</p><a class="btn" href="/evidence">Import evidence</a>')+panel("Service status",f'<p>Worker heartbeat: <b>{esc(heart[0] if heart else "Starting")}</b></p><p>DeepSeek: {ai} · Telegram: {tg}</p>')+panel("Recent activity",table(["UTC time","Event","Detail"],rows))
 def programs(d):
     rows=[]
     for r in d.execute("SELECT * FROM programs ORDER BY id"):
         btn="" if r["id"]==1 else form("toggle",hidden("id",r["id"])+hidden("enabled",0 if r["enabled"] else 1),"Disable" if r["enabled"] else "Enable")
-        rows.append((esc(r["name"]),f'<pre>{esc(r["scope"])}</pre>',esc(r["expires"]),pill("active" if c.active(r) else "blocked"),f'<details><summary>Policy</summary><pre>{esc(r["policy"])}</pre></details>',btn))
-    return panel("Recorded programs",table(["Program","Scope","Expiry (UTC)","Status","Policy",""],rows))+panel("Register program",form("program",field("name","Name")+area("scope","Allowed hostnames, one per line (exact or *.example.org)")+area("policy","Program policy and exclusions (manually verify all restrictions)")+field("expires","Authorization expiry","date"),"Register program"))
+        rows.append((esc(r["id"]),esc(r["name"]),f'<pre>{esc(r["scope"])}</pre>',esc(r["expires"]),pill("active" if c.active(r) else "blocked"),f'<details><summary>Policy</summary><pre>{esc(r["policy"])}</pre></details>',btn))
+    return panel("Recorded programs",table(["ID","Program","Scope","Expiry (UTC)","Status","Policy",""],rows))+panel("Register program",form("program",field("name","Name")+area("scope","Allowed hostnames, one per line (exact or *.example.org)")+area("policy","Program policy and exclusions (manually verify all restrictions)")+field("expires","Authorization expiry","date"),"Register program"))
 def evidence(d):
     options="".join(f'<option value="{r["id"]}">{esc(r["name"])}</option>' for r in d.execute("SELECT * FROM programs ORDER BY id") if c.active(r))
     rows=[(esc(r["id"]),esc(r["title"]),esc(r["asset"]),esc(r["digest"][:12]),esc(r["created"]),f'<details><summary>View original</summary><pre>{esc(r["body"])}</pre></details>') for r in d.execute("SELECT * FROM evidence ORDER BY id DESC LIMIT 100")]
-    inputs=f'<label>Program<select name="program">{options}</select></label>'+field("asset","Asset hostname")+field("title","Observation title")+area("body","Evidence (paste text, HTTP response excerpt, notes)")+check("authorized","I confirm authorization, scope, exclusions and evidence collection policy.")+area("summary","Optional, manually redacted summary for DeepSeek (no credentials, PII or confidential content)","",False)+check("cloud","I authorize sending ONLY this summary to DeepSeek under the program policy.")
+    inputs=f'<label>Program<select name="program">{options}</select></label>'+field("asset","Asset hostname")+field("title","Observation title")+area("body","Evidence (paste text, HTTP response excerpt, notes)")+check("authorized","I confirm authorization, scope, exclusions and evidence collection policy.")+area("summary","Optional, manually redacted summary for AI providers (no credentials, PII or confidential content)","",False)+check("cloud","I authorize sending ONLY this summary to DeepSeek under the program policy.")+check("claude","I separately authorize sending ONLY this summary to the Claude Code editorial agent backed by DeepSeek.")
     return panel("Import authorized evidence",form("import",inputs,"Queue evidence"))+panel("Evidence archive",table(["ID","Title","Asset","SHA-256","UTC","Original"],rows))
 def jobs(d):
     rows=[(esc(r["id"]),esc(r["title"]),pill(r["status"]),esc(r["updated"]),esc(r["error"]),form("retry",hidden("id",r["id"]),"Retry") if r["status"] in ("failed","blocked") else "") for r in d.execute("SELECT j.*,e.title FROM jobs j JOIN evidence e ON e.id=j.evidence_id ORDER BY j.id DESC LIMIT 100")]
@@ -61,7 +61,24 @@ def lab(d):
 def audit_view(d):
     rows=[(esc(r["created"]),esc(r["event"]),esc(r["detail"])) for r in d.execute("SELECT * FROM audit ORDER BY id DESC LIMIT 200")]
     return panel("Audit log",table(["UTC time","Event","Detail"],rows))
-ROUTES={"/":overview,"/programs":programs,"/evidence":evidence,"/jobs":jobs,"/reports":reports,"/knowledge":knowledge,"/lab":lab,"/audit":audit_view}
+def agents(d):
+    from . import automation as a
+    counts=[]
+    for provider in ("deepseek","claude"):
+        count=d.execute("SELECT COUNT(*) FROM agent_runs WHERE provider=? AND day=?",(provider,c.today())).fetchone()[0]
+        try: limit=a.number("MAX_"+provider.upper()+"_CALLS_DAY",10,0,100)
+        except ValueError: limit="invalid"
+        counts.append((esc(provider),esc(count),esc(limit)))
+    runs=[(esc(r["provider"]),esc(r["evidence_id"]),pill(r["status"]),esc(r["created"])) for r in d.execute("SELECT * FROM agent_runs ORDER BY id DESC LIMIT 100")]
+    imported=[(esc(r["name"]),pill(r["status"]),esc(r["detail"]),esc(r["created"])) for r in d.execute("SELECT * FROM imports ORDER BY created DESC LIMIT 100")]
+    watches=[(esc(r["program_id"]),esc(r["handle"]),pill(r["status"]),esc(r["updated"])) for r in d.execute("SELECT * FROM watches ORDER BY program_id")]
+    status="Claude auto: "+("enabled" if a.flag("CLAUDE_AUTO") else "off")+" · Inbox: "+("enabled" if a.flag("INBOX_ENABLED") else "off")
+    return panel("Agent configuration",f'<p>{esc(status)}</p><p>Attempt quotas reset at UTC midnight; not a monetary cap. All cloud calls require per-evidence consent.</p>'+table(["Provider","Attempts today","Daily maximum"],counts))+panel("Agent activity",table(["Provider","Evidence ID","State","UTC"],runs))+panel("Inbox import history",table(["File","State","Detail","UTC"],imported))+panel("Read-only policy monitor",table(["Program ID","Handle","Status","Updated UTC"],watches))
+def research_view(d):
+    status=d.execute("SELECT value FROM settings WHERE key='research_status'").fetchone()
+    rows=[(esc(r["cve"]),esc(r["title"]),esc(r["added"]),esc(r["action"])) for r in d.execute("SELECT * FROM advisories ORDER BY added DESC,cve LIMIT 100")]
+    return panel("General defensive advisories",'<p>Public CISA KEV mirror, separate from program assets. Never used to select or test targets.</p><p>'+esc(status[0] if status else "Not yet updated / disabled")+'</p>'+table(["CVE","Title","Date added","Recommended action"],rows))
+ROUTES={"/":overview,"/programs":programs,"/evidence":evidence,"/jobs":jobs,"/agents":agents,"/research":research_view,"/reports":reports,"/knowledge":knowledge,"/lab":lab,"/audit":audit_view}
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args): pass
     def output(self,status,body,ctype="text/html; charset=utf-8",extra=None):
@@ -115,7 +132,7 @@ class Handler(BaseHTTPRequestHandler):
             path=self.path
             if path=="/program": c.add_program(f("name"),f("scope"),f("policy"),f("expires")); dest="/programs"
             elif path=="/toggle": c.toggle_program(int(f("id")),f("enabled")=="1"); dest="/programs"
-            elif path=="/import": c.add_evidence(int(f("program")),f("asset"),f("title"),f("body"),f("authorized")=="1",f("cloud")=="1",f("summary")); dest="/jobs"
+            elif path=="/import": c.add_evidence(int(f("program")),f("asset"),f("title"),f("body"),f("authorized")=="1",f("cloud")=="1",f("summary"),f("claude")=="1"); dest="/jobs"
             elif path=="/lab":
                 c.add_evidence(1,"lab.local","Synthetic HTTP header review",(c.ROOT/"examples/lab-response.txt").read_text(),True); dest="/jobs"
             elif path=="/retry": c.retry(int(f("id"))); dest="/jobs"
@@ -130,6 +147,7 @@ def main():
     c.init()
     stop=threading.Event()
     threading.Thread(target=c.worker,args=(stop,),daemon=True).start()
+    threading.Thread(target=c.monitor,args=(stop,),daemon=True).start()
     server=ThreadingHTTPServer((os.getenv("BOUNTY_BIND","127.0.0.1"),int(os.getenv("BOUNTY_PORT","8080"))),Handler)
     print("BountyAI ready",flush=True)
     try: server.serve_forever()

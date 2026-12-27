@@ -5,3 +5,5 @@ tests
 claude
 __pycache__
 *.zip
+inbox
+docs

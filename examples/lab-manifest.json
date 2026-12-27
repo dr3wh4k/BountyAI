@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "program_id": 1,
+  "asset": "lab.local",
+  "title": "Synthetic training observation",
+  "body": "HTTP/1.1 200 OK\nContent-Type: text/html\nX-Lab-Synthetic: yes\n\nFictional example with no private data.",
+  "source": "Bundled synthetic training fixture",
+  "authorized": true,
+  "cloud": false,
+  "claude_authorized": false,
+  "summary": "A fictitious training HTTP excerpt is incomplete. Assess evidence quality and defensive remediation only."
+}

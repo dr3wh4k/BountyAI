@@ -2,3 +2,10 @@
 data/
 __pycache__/
 *.pyc
+inbox/*
+!inbox/.gitkeep
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+.env.backup
+*.sqlite3.backup
