@@ -1,0 +1,39 @@
+services:
+  bountyai:
+    build: .
+    env_file: .env
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - bounty_data:/data
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 512m
+  lab:
+    build: .
+    profiles: [lab]
+    command: ["python", "-m", "bountyai.lab"]
+    environment:
+      LAB_BIND: 0.0.0.0
+    ports:
+      - "127.0.0.1:8081:8081"
+    networks: [lab_net]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 32
+    mem_limit: 128m
+    restart: unless-stopped
+networks:
+  lab_net:
+    internal: true
+volumes:
+  bounty_data:

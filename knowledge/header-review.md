@@ -1,0 +1,1 @@
+HTTP header review: absence of a security header in a captured response is an observation, not proof of exploitability. Confirm response completeness, transport, resource type and program policy. Recommend appropriate configuration only where relevant. Identify false positives and preserve original evidence.

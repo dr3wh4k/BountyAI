@@ -1,0 +1,1 @@
+Report quality checklist: distinguish observed behavior from hypothesis. Document authorized scope, evidence source, affected asset, actual impact, limitations and defensive remediation. Redact personal data, credentials and session tokens. The reviewer determines severity and whether to submit.
