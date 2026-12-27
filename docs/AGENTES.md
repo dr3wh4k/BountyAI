@@ -55,3 +55,7 @@ Las reservas de intentos se escriben en SQLite antes de contactar con los provee
 ## Publicación y seguridad
 
 Toda sugerencia IA es texto no verificado; no se pasa a un intérprete ni genera comandos automáticos. El sistema no correlaciona el catálogo CISA con los programas, no ejecuta pruebas activas en terceros y no confirma vulnerabilidades. El operador revisa manualmente cada informe, acepta o rechaza y exporta. La evidencia original se queda en SQLite y solo sale el resumen autorizado.
+
+## Actualización 3.1
+
+Consulta [Recolectores automáticos](RECOLECTOR.md) para el archivo de informes propios de HackerOne y la captura automática del laboratorio fijo. No busca vulnerabilidades nuevas en terceros.

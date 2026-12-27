@@ -90,7 +90,11 @@ def import_manifest(raw):
                           obj.get("cloud",False),summary,obj.get("claude_authorized",False),source)
 def inbox_once():
     if not flag("INBOX_ENABLED"): return 0
-    root=Path(os.getenv("BOUNTY_INBOX",str(c.ROOT/"inbox")))
+    return import_directory(Path(os.getenv("BOUNTY_INBOX",str(c.ROOT/"inbox"))))
+def lab_inbox_once():
+    if not flag("LAB_COLLECT_ENABLED"): return 0
+    return import_directory(Path("/lab-outbox"),lab_only=True)
+def import_directory(root,lab_only=False):
     if not root.is_dir(): return 0
     count=0
     # Stable sorted order; cap per poll to prevent starvation.
@@ -104,9 +108,14 @@ def inbox_once():
         with c.db() as d:
             if d.execute("SELECT 1 FROM imports WHERE digest=?",(digest,)).fetchone(): continue
         try:
+            if lab_only:
+                obj=json.loads(raw)
+                if (obj.get("program_id")!=1 or obj.get("asset")!="lab.local" or obj.get("cloud") is not False
+                    or obj.get("claude_authorized") is not False):
+                    raise ValueError("Lab archive must be synthetic and local only.")
             eid=import_manifest(raw)
             status="imported"; detail=f"Evidence {eid}"
-        except (ValueError,TypeError,KeyError,UnicodeError) as exc:
+        except (ValueError,TypeError,KeyError,UnicodeError,AttributeError) as exc:
             status="rejected"; detail="Invalid, duplicate, or unauthorized manifest"
         with c.db() as d:
             d.execute("INSERT OR IGNORE INTO imports(digest,name,status,detail,created) VALUES(?,?,?,?,?)",

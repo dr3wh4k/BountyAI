@@ -10,6 +10,7 @@ services:
     volumes:
       - bounty_data:/data
       - ./inbox:/inbox:ro
+      - lab_observations:/lab-outbox:ro
     restart: unless-stopped
     init: true
     read_only: true
@@ -29,6 +30,8 @@ services:
     ports:
       - "127.0.0.1:8081:8081"
     networks: [lab_net]
+    volumes:
+      - lab_observations:/lab-outbox
     read_only: true
     cap_drop: [ALL]
     security_opt:
@@ -36,7 +39,7 @@ services:
     pids_limit: 32
     mem_limit: 128m
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; r=urllib.request.urlopen('http://127.0.0.1:8081/', timeout=3); assert r.headers.get('X-Lab-Synthetic')=='yes'"]
+      test: ["CMD", "python", "-m", "bountyai.lab_collect"]
       interval: 60s
       timeout: 5s
       retries: 3
@@ -46,3 +49,4 @@ networks:
     internal: true
 volumes:
   bounty_data:
+  lab_observations:

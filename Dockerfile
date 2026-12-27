@@ -2,7 +2,7 @@ FROM python:3.12-slim
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 BOUNTY_DB=/data/bounty.sqlite3 BOUNTY_BIND=0.0.0.0 BOUNTY_INBOX=/inbox
 ARG INSTALL_CLAUDE=0
-RUN groupadd -g 10001 bounty && useradd -u 10001 -g bounty -m bounty && mkdir /data /inbox && chown bounty:bounty /data /inbox
+RUN groupadd -g 10001 bounty && useradd -u 10001 -g bounty -m bounty && mkdir /data /inbox /lab-outbox && chown bounty:bounty /data /inbox /lab-outbox
 # Opt-in CLI installation at build time; runtime is not privileged.
 RUN if [ "$INSTALL_CLAUDE" = "1" ]; then apt-get update && apt-get install -y --no-install-recommends curl ca-certificates && rm -rf /var/lib/apt/lists/*; fi
 USER bounty

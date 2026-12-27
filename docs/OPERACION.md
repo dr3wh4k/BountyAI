@@ -50,7 +50,7 @@ python3 -m compileall -q bountyai
 sudo docker compose config --quiet
 ```
 
-26 pruebas locales ejecutadas con Python 3.12.16; API externas simuladas y subprocess Claude simulado. Docker y API reales no estaban disponibles durante el desarrollo. El build opt-in de Claude descarga el instalador oficial actual, no una versión fija; verifica y prueba su CLI y proveedor en Kali. No se han ejecutado solicitudes a programas ni pruebas externas.
+33 pruebas locales ejecutadas con Python 3.12.16; API externas simuladas y subprocess Claude simulado. Docker y API reales no estaban disponibles durante el desarrollo. El build opt-in de Claude descarga el instalador oficial actual, no una versión fija; verifica y prueba su CLI y proveedor en Kali. No se han ejecutado solicitudes a programas ni pruebas externas.
 
 ## Límites y decisiones de seguridad
 
@@ -63,3 +63,7 @@ sudo docker compose config --quiet
 - No se envían credenciales ni evidencias privadas a GitHub. Solo resúmenes autorizados se envían a proveedores de IA. La aplicación no verifica automáticamente que un resumen esté anonimizado.
 - Los cupos limitan intentos locales por día, no dinero. Aplica límites reales de gasto en el proveedor.
 - Los cambios de política requieren revisión, el resultado de IA es orientativo y el informe necesita validación humana. No garantiza vulnerabilidades o recompensas.
+
+## Actualización 3.1
+
+Consulta [Recolectores automáticos](RECOLECTOR.md) para el archivo de informes propios de HackerOne y la captura automática del laboratorio fijo. No busca vulnerabilidades nuevas en terceros.

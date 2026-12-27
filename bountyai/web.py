@@ -20,9 +20,9 @@ def table(head,rows):
 def pill(s): return f'<span class="pill {esc(s)}">{esc(s)}</span>'
 def panel(title,body): return f'<section><h2>{esc(title)}</h2>{body}</section>'
 def page(path, body, notice=""):
-    nav=[("/","Overview"),("/programs","Programs"),("/evidence","Evidence"),("/jobs","Queue"),("/agents","Agents"),("/research","Research"),("/reports","Reports"),("/knowledge","Knowledge"),("/lab","Lab"),("/audit","Audit")]
+    nav=[("/","Overview"),("/programs","Programs"),("/evidence","Evidence"),("/jobs","Queue"),("/agents","Agents"),("/archive","Own reports"),("/research","Research"),("/reports","Reports"),("/knowledge","Knowledge"),("/lab","Lab"),("/audit","Audit")]
     links="".join(f'<a class="{"active" if path==p else ""}" href="{p}">{label}</a>' for p,label in nav)
-    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>BountyAI 3.0</title><link rel="stylesheet" href="/style.css"></head><body><aside><div class="brand"><span>BA</span><div>BountyAI<small>Evidence workspace / 3.0</small></div></div><nav>{links}</nav><div class="local">● LOCAL WORKSPACE<br><small>Human approval required</small></div></aside><main><header><div><h1>{dict(nav).get(path,"Report review")}</h1><p>Authorized evidence, defensible findings.</p></div><span class="pill done">No target automation</span></header>{f'<div class="notice">{esc(notice)}</div>' if notice else ''}{body}<footer>BountyAI 3.0 · Single operator · Local-first</footer></main></body></html>'''
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>BountyAI 3.1</title><link rel="stylesheet" href="/style.css"></head><body><aside><div class="brand"><span>BA</span><div>BountyAI<small>Evidence workspace / 3.1</small></div></div><nav>{links}</nav><div class="local">● LOCAL WORKSPACE<br><small>Human approval required</small></div></aside><main><header><div><h1>{dict(nav).get(path,"Report review")}</h1><p>Authorized evidence, defensible findings.</p></div><span class="pill done">No target automation</span></header>{f'<div class="notice">{esc(notice)}</div>' if notice else ''}{body}<footer>BountyAI 3.1 · Single operator · Local-first</footer></main></body></html>'''
 def overview(d):
     counts=[("Programs","programs"),("Evidence","evidence"),("Queue","jobs WHERE status='queued'"),("Drafts","reports WHERE status='draft'")]
     metrics="".join(f'<div class="metric"><span>{label}</span><strong>{d.execute("SELECT COUNT(*) FROM "+q).fetchone()[0]}</strong></div>' for label,q in counts)
@@ -78,7 +78,12 @@ def research_view(d):
     status=d.execute("SELECT value FROM settings WHERE key='research_status'").fetchone()
     rows=[(esc(r["cve"]),esc(r["title"]),esc(r["added"]),esc(r["action"])) for r in d.execute("SELECT * FROM advisories ORDER BY added DESC,cve LIMIT 100")]
     return panel("General defensive advisories",'<p>Public CISA KEV mirror, separate from program assets. Never used to select or test targets.</p><p>'+esc(status[0] if status else "Not yet updated / disabled")+'</p>'+table(["CVE","Title","Date added","Recommended action"],rows))
-ROUTES={"/":overview,"/programs":programs,"/evidence":evidence,"/jobs":jobs,"/agents":agents,"/research":research_view,"/reports":reports,"/knowledge":knowledge,"/lab":lab,"/audit":audit_view}
+def own_archive(d):
+    status=d.execute("SELECT value FROM settings WHERE key='collector_status'").fetchone()
+    rows=[(esc(r["report_id"]),esc(r["title"]),esc(r["state"]),esc(r["fetched"]),esc(r["digest"][:12]),
+           f'<details><summary>Archived text</summary><pre>{esc(r["body"])}</pre></details>') for r in d.execute("SELECT * FROM own_report_archive ORDER BY fetched DESC LIMIT 100")]
+    return panel("Previously submitted HackerOne reports","<p>Local archive only; not new findings, not queued for AI or resubmission.</p><p>"+esc(status[0] if status else "Disabled / not yet synced")+"</p>"+table(["Report ID","Title","State","Synced UTC","SHA-256","Original"],rows))
+ROUTES={"/":overview,"/programs":programs,"/evidence":evidence,"/jobs":jobs,"/agents":agents,"/archive":own_archive,"/research":research_view,"/reports":reports,"/knowledge":knowledge,"/lab":lab,"/audit":audit_view}
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args): pass
     def output(self,status,body,ctype="text/html; charset=utf-8",extra=None):

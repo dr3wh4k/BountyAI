@@ -1,4 +1,4 @@
-# Instalación paso a paso — BountyAI 3.0
+# Instalación paso a paso — BountyAI 3.1
 
 ## 1. Preparar Kali Linux
 
@@ -161,3 +161,7 @@ Para detenerlo: `sudo docker compose stop`. Para reanudar: `sudo docker compose 
 - API HackerOne: https://api.hackerone.com/getting-started-hacker-api/ y https://api.hackerone.com/hacker-resources/
 - CISA KEV: https://github.com/cisagov/kev-data
 - Telegram: https://core.telegram.org/bots/api
+
+## Actualización 3.1
+
+Consulta [Recolectores automáticos](RECOLECTOR.md) para el archivo de informes propios de HackerOne y la captura automática del laboratorio fijo. No busca vulnerabilidades nuevas en terceros.

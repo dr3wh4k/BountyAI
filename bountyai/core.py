@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS agent_runs(id INTEGER PRIMARY KEY, provider TEXT NOT NULL, day TEXT NOT NULL, evidence_id INTEGER REFERENCES evidence(id), status TEXT NOT NULL, created TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS imports(digest TEXT PRIMARY KEY, name TEXT NOT NULL, status TEXT NOT NULL, detail TEXT NOT NULL, created TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS watches(program_id INTEGER PRIMARY KEY REFERENCES programs(id), handle TEXT NOT NULL, digest TEXT NOT NULL, status TEXT NOT NULL, updated TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS own_report_archive(report_id TEXT PRIMARY KEY,program_id INTEGER REFERENCES programs(id),title TEXT NOT NULL,state TEXT NOT NULL,body TEXT NOT NULL,digest TEXT NOT NULL,revision TEXT NOT NULL,note TEXT NOT NULL,fetched TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS advisories(cve TEXT PRIMARY KEY,title TEXT NOT NULL,added TEXT NOT NULL,action TEXT NOT NULL,updated TEXT NOT NULL);
 """
 def now(): return dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
@@ -251,6 +252,7 @@ def worker(stop):
         try:
             with db() as c: c.execute("INSERT OR REPLACE INTO settings VALUES('heartbeat',?)",(now(),))
             a.inbox_once()
+            a.lab_inbox_once()
             worked=process_one()
         except Exception:
             worked=False
@@ -258,7 +260,8 @@ def worker(stop):
 
 def monitor(stop):
     from . import automation as a
-    next_policy=next_research=0.0
+    from . import collector
+    next_policy=next_research=next_collect=0.0
     while not stop.is_set():
         t=time.monotonic()
         if t>=next_policy:
@@ -277,4 +280,12 @@ def monitor(stop):
                 with db() as c:
                     c.execute("INSERT OR REPLACE INTO settings VALUES('research_status',?)",("Unavailable; check connectivity.",))
                     audit(c,"research update failed","Catalog unavailable.")
+        if t>=next_collect:
+            try:
+                collector.sync_once()
+            except Exception:
+                with db() as c:
+                    c.execute("INSERT OR REPLACE INTO settings VALUES('collector_status',?)",("Unavailable; check configuration and permissions.",))
+                    audit(c,"own report sync failed","Check configuration or API availability.")
+            next_collect=t+3600
         stop.wait(10)

@@ -1,1 +1,1 @@
-"""BountyAI 3.0."""
+"""BountyAI 3.1."""
